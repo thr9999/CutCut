@@ -155,7 +155,7 @@ final class AppState {
     var hasVideo: Bool { player.hasVideo }
     var currentInfo: SegmentInfo? { layout.info(for: currentID) }
 
-    /// 底下要不要换成那一排前后帧。亮着的时候，走一步是一帧。
+    /// 底下要不要换成那一排前后帧。
     var stripShown: Bool { peeking || knife?.shown == true }
 
     /// 标记和分场里出现的片段：不包括还没闭合的部分。
@@ -999,10 +999,10 @@ final class AppState {
         setKind(info.id, all[(i + (backward ? all.count - 1 : 1)) % all.count])
     }
 
-    /// 前后走一步：平时走一秒，精细时走一帧。亮着前后帧的时候（按着 V，或者刀举着）总是走一帧。
-    func nudge(_ direction: Int, fine: Bool) {
+    /// 前后走一步：平时走一帧，按着 ⌘ 走一秒。看前后帧的时候（按着 V，或者刀举着）也一样。
+    func nudge(_ direction: Int, bySecond: Bool) {
         guard player.hasVideo else { return }
-        if fine || stripShown {
+        if !bySecond {
             player.step(direction)
         } else {
             player.pause()

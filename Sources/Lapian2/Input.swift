@@ -2,8 +2,9 @@ import AppKit
 import LapianCore
 
 /// 键盘和触控板。主要操作都不靠鼠标：
-/// 键盘管切、合并、切换；触控板双指左右滑是「搓片子」——平时一格 1 秒，按住 ⌘ 一格 1 帧，每格震一下。
-/// 有两个键是要按住的：C 抬刀（松开落刀，按着时 ← → 选朝向），V 看前后帧（按着时走一步是一帧）。
+/// 键盘管切、合并、切换；触控板双指左右滑是「搓片子」——平时一格 1 帧，按住 ⌘ 一格 1 秒，每格震一下。
+/// ← → 也一样：平时 1 帧，按住 ⌘ 是 1 秒。
+/// 有两个键是要按住的：C 抬刀（松开落刀，按着时 ← → 选朝向），V 看前后帧。
 @MainActor
 enum Input {
     private enum Axis { case undecided, horizontal, vertical }
@@ -136,8 +137,8 @@ enum Input {
     static func dispatch(_ code: UInt16, shift: Bool, command: Bool, _ app: AppState) -> Bool {
         if command {
             switch code {
-            case 123: app.nudge(-1, fine: true)                 // ⌘←  一帧
-            case 124: app.nudge(1, fine: true)                  // ⌘→
+            case 123: app.nudge(-1, bySecond: true)             // ⌘←  一秒
+            case 124: app.nudge(1, bySecond: true)              // ⌘→
             default: return false
             }
             return true
@@ -145,12 +146,12 @@ enum Input {
         let ws = app.workspace
         switch code {
         case 49: app.player.togglePlay()                        // 空格
-        case 123:                                               // ←
-            if ws == .scenes { app.moveCard(-1, extend: shift) } else { app.nudge(-1, fine: false) }
+        case 123:                                               // ←  一帧（分场里是换镜头）
+            if ws == .scenes { app.moveCard(-1, extend: shift) } else { app.nudge(-1, bySecond: false) }
         case 124:                                               // →
-            if ws == .scenes { app.moveCard(1, extend: shift) } else { app.nudge(1, fine: false) }
-        case 43: app.nudge(-1, fine: true)                      // ,  一帧
-        case 47: app.nudge(1, fine: true)                       // .
+            if ws == .scenes { app.moveCard(1, extend: shift) } else { app.nudge(1, bySecond: false) }
+        case 43: app.nudge(-1, bySecond: false)                 // ,  一帧（哪个界面都一样）
+        case 47: app.nudge(1, bySecond: false)                  // .
         case 126: app.goPrevious()                              // ↑
         case 125: app.goNext()                                  // ↓
         case 18: app.workspace = .split                         // 1
@@ -225,14 +226,15 @@ enum Input {
 
     private static func handleScroll(_ event: NSEvent, _ app: AppState) -> Bool {
         guard ready(event, app) != nil, app.hasVideo else { return false }
-        let fine = event.modifierFlags.contains(.command) || app.stripShown
+        // 平时一格一帧，按着 ⌘ 一格一秒
+        let bySecond = event.modifierFlags.contains(.command)
 
         guard event.hasPreciseScrollingDeltas else {
             // 普通鼠标滚轮：指针在画面或进度条上时一格一步，在列表上照常滚动
             guard ZoneView.contains(event, .stage) else { return false }
             let delta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX)
                 ? event.scrollingDeltaY : event.scrollingDeltaX
-            if delta != 0 { app.nudge(delta < 0 ? 1 : -1, fine: fine) }
+            if delta != 0 { app.nudge(delta < 0 ? 1 : -1, bySecond: bySecond) }
             return true
         }
 
@@ -259,15 +261,15 @@ enum Input {
         while abs(travelled) >= notch {
             let direction = travelled > 0 ? 1 : -1
             travelled -= CGFloat(direction) * notch
-            step(direction, fine: fine, app)
+            step(direction, bySecond: bySecond, app)
         }
         return true
     }
 
     /// 走一格，并让触控板震一下。
-    static func step(_ direction: Int, fine: Bool, _ app: AppState) {
-        app.nudge(direction, fine: fine)
-        NSHapticFeedbackManager.defaultPerformer.perform(fine ? .alignment : .levelChange,
+    static func step(_ direction: Int, bySecond: Bool, _ app: AppState) {
+        app.nudge(direction, bySecond: bySecond)
+        NSHapticFeedbackManager.defaultPerformer.perform(bySecond ? .levelChange : .alignment,
                                                          performanceTime: .now)
     }
 

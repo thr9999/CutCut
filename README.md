@@ -60,6 +60,8 @@ A cut has a direction. `[` sits before a frame and opens a shot; `]` sits after 
 | hold C, ← → | choose `]` or `[` · 自己选朝向 |
 | hold V | the frames around the playhead · 看前后帧 |
 | ⌫ | remove the previous cut · 去掉前一刀 |
+| ← → or swipe | step 1 frame · 走 1 帧（双指左右滑也一样） |
+| ⌘ + ← → or swipe | step 1 second · 按住 ⌘ 走 1 秒 |
 | ↑ ↓ | previous / next cut · 上一个 / 下一个切点 |
 | - = | timeline: whole film / 3 min · 进度条：全片 / 3 分钟 |
 | 1 2 3 | Split / Annotate / Scenes · 拆分 / 标记 / 分场 |

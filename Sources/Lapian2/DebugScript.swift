@@ -50,10 +50,10 @@ enum DebugScript {
                                              command: words.contains("cmd"), app)
                 if !handled { note("没有处理按键：\(arg)") }
             case "swipe":
-                // swipe 3 / swipe -2 cmd
+                // swipe 3（三帧） / swipe -2 cmd（往回两秒）
                 let count = Int(words.first ?? "") ?? 0
                 for _ in 0..<abs(count) {
-                    Input.step(count > 0 ? 1 : -1, fine: words.contains("cmd"), app)
+                    Input.step(count > 0 ? 1 : -1, bySecond: words.contains("cmd"), app)
                     try? await Task.sleep(for: .milliseconds(150))
                 }
             case "keydown", "keyup":

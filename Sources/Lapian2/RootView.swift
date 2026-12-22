@@ -224,10 +224,10 @@ private struct HintBar: View {
                     Hint(keys: ["⌘L"], icons: [Glyph.library], tip: L("最近的工作目录", "Recent work folders")), all]
         }
         let play = Hint(keys: ["␣"], icons: [Glyph.play], tip: L("空格：播放 / 暂停", "Space: play / pause"))
-        let second = Hint(lead: Glyph.swipe, keys: ["← →"], text: L("1 秒", "1s"),
-                          tip: L("双指左右滑，或者按 ← →：前后走 1 秒", "Two-finger swipe, or ← →: step 1 second"))
-        let frame = Hint(lead: Glyph.swipe, keys: ["⌘ ← →"], text: L("1 帧", "1f"),
-                         tip: L("按住 ⌘ 双指滑，或者按 ⌘← ⌘→：前后走 1 帧", "⌘ + two-finger swipe, or ⌘← ⌘→: step 1 frame"))
+        let frame = Hint(lead: Glyph.swipe, keys: ["← →"], text: L("1 帧", "1f"),
+                         tip: L("双指左右滑，或者按 ← →：前后走 1 帧", "Two-finger swipe, or ← →: step 1 frame"))
+        let second = Hint(lead: Glyph.swipe, keys: ["⌘ ← →"], text: L("1 秒", "1s"),
+                          tip: L("按住 ⌘ 双指滑，或者按 ⌘← ⌘→：前后走 1 秒", "⌘ + two-finger swipe, or ⌘← ⌘→: step 1 second"))
         switch app.workspace {
         case .split:
             return [
@@ -239,7 +239,7 @@ private struct HintBar: View {
                 Hint(keys: ["V"], press: .hold, icons: [Glyph.frames],
                      tip: L("按住 V：看当前帧和它前后的帧", "Hold V: see this frame and the frames around it")),
                 Hint(keys: ["⌫"], icons: [Glyph.cut, Glyph.undo], tip: L("去掉前一刀", "Remove the previous cut")),
-                second,
+                frame, second,
                 Hint(keys: ["↑ ↓"], icons: [Glyph.previous, Glyph.next], tip: L("上一个 / 下一个切点", "Previous / next cut")),
                 Hint(keys: ["− ="], icons: [Glyph.zoom],
                      tip: L("进度条长短：全片 / 3 分钟", "Timeline zoom: all / 3 min")),
@@ -253,7 +253,7 @@ private struct HintBar: View {
                 Hint(keys: ["Q", "W", "E", "R"], icons: [Glyph.cycle],
                      tip: L("景别 / 角度 / 运镜 / 进入方式，轮着换（加 ⇧ 往回）",
                             "Size / angle / movement / transition — cycle through (⇧ to go back)")),
-                second, frame, all,
+                frame, second, all,
             ]
         case .scenes:
             return [

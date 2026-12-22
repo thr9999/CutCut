@@ -645,6 +645,10 @@ exp.segments[0].desc = "有,逗号 和\"引号\"\n还有换行"
 exp.groupScene(ids: [exp.segments[0].id, exp.segments[1].id])
 let csv = String(decoding: Export.csv(project: exp, duration: 100, fps: 24).dropFirst(3), as: UTF8.self)
 check(csv.contains("\"有,逗号 和\"\"引号\"\"\n还有换行\"") && csv.contains("1-2") && !csv.contains("未闭合"), "导出的表格内容正确")
+check(Timecode.frames(3.9999999, fps: 24) == "00:00:04:00" && Timecode.frames(4.0, fps: 24) == "00:00:04:00"
+      && Timecode.frames(3.9584, fps: 24) == "00:00:03:23" && Timecode.frames(0.9999, fps: 23.976) == "00:00:00:23"
+      && Timecode.frames(59.99999999, fps: 25) == "00:01:00:00",
+      "帧号：差一丁点到整秒的，算下一秒的第 0 帧")
 check(Timecode.frames(3597.5, fps: 24) == "00:59:57:12" && Timecode.clock(2830.2) == "47:10"
       && Timecode.length(7.84) == "7.8 秒", "时间写法")
 

@@ -12,8 +12,9 @@ public enum Timecode {
     /// 带帧号：00:47:10:04
     public static func frames(_ seconds: Double, fps: Double) -> String {
         let t = max(0, seconds)
-        let whole = Int(t.rounded(.down))
-        let frame = fps > 0 ? Int(((t - Double(whole)) * fps + 0.001).rounded(.down)) : 0
+        // 帧的起点换算下来常常比整秒少一丁点（3.9999999）：那是下一秒的第 0 帧，不是这一秒的「第 24 帧」
+        let whole = Int((t + (fps > 0 ? 0.001 / fps : 0)).rounded(.down))
+        let frame = fps > 0 ? Int((max(0, t - Double(whole)) * fps + 0.001).rounded(.down)) : 0
         return String(format: "%02d:%02d:%02d:%02d", whole / 3600, (whole % 3600) / 60, whole % 60, frame)
     }
 
