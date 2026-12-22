@@ -44,6 +44,11 @@ cp "$(swift build -c release --arch x86_64 $SDK_ARGS --show-bin-path)/Lapian2" "
 TMP="$(mktemp -d)/CutCut.app"
 mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
 lipo -create "$PARTS/arm64" "$PARTS/x86_64" -output "$TMP/Contents/MacOS/CutCut"
+# 去掉调试记录：里面带着编译这台电脑上的文件夹路径（含用户名），不该跟着安装包发出去
+strip -S "$TMP/Contents/MacOS/CutCut" 2>/dev/null
+if LC_ALL=C grep -a -q "/Users/" "$TMP/Contents/MacOS/CutCut"; then
+  echo "程序里还带着本机路径，没法发布。"; exit 1
+fi
 cp Info.plist "$TMP/Contents/Info.plist"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$TMP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$TMP" 2>&1 | tail -1
