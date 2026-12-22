@@ -6,14 +6,18 @@ A small Mac app for breaking a film down shot by shot: cut it into shots, descri
 
 一个 Mac 上的拉片小软件：把片子切成镜头，给每个镜头写描述，把镜头归成场和幕，最后导出表格。
 
+### [⬇ Download CutCut 2.1 for Mac · 下载 CutCut 2.1](https://github.com/thr9999/CutCut/releases/download/v2.1/CutCut-2.1.zip)
+
+[All versions · 所有版本](https://github.com/thr9999/CutCut/releases)
+
 ## Download · 下载
 
-Get the latest `CutCut-x.x.zip` from **Releases**, unzip it, and move `CutCut.app` wherever you like.
+Get the latest `CutCut-x.x.zip` from **[Releases](https://github.com/thr9999/CutCut/releases/latest)** (under *Assets*), unzip it, and move `CutCut.app` wherever you like.
 
 - macOS 14 or later, Apple silicon and Intel.
 - The app is not notarized by Apple, so the first launch is blocked. Open **System Settings → Privacy & Security**, scroll down to CutCut and click **Open Anyway**.
 
-在 **Releases** 里下载最新的 `CutCut-x.x.zip`，解压，把 `CutCut.app` 放到你喜欢的位置。
+在 **[Releases](https://github.com/thr9999/CutCut/releases/latest)** 页的 Assets 里下载最新的 `CutCut-x.x.zip`，解压，把 `CutCut.app` 放到你喜欢的位置。
 
 - 需要 macOS 14 或更新，Apple 芯片和 Intel 都能用。
 - 软件没有经过苹果公证，第一次打开会被拦住。打开「系统设置 → 隐私与安全性」，往下找到 CutCut，点「仍要打开」。
