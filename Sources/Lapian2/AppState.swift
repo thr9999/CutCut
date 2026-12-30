@@ -85,7 +85,11 @@ final class AppState {
     var workspace: Workspace = .split {
         didSet { if oldValue != workspace { workspaceChanged() } }
     }
-    var currentID: String?             // 当前片段：拆分里跟着播放头走，标记里是正在看的那一个
+    var currentID: String? {           // 当前片段：拆分里跟着播放头走，标记里是正在看的那一个
+        didSet { if oldValue != currentID { armed = nil } }
+    }
+    /// 标记里哪一栏的箭头亮着：下一个点的词接在后面，记的是镜头里的过渡（全景→近景）。
+    private(set) var armed: Aspect?
     var selection: Set<String> = []    // 分场里选中的片段
     var selectedSceneID: String?       // 分场里当前的一场
     private(set) var zoomSeconds: Double = 0   // 拆分的进度条看多长的一段；0 是全片
@@ -982,13 +986,69 @@ final class AppState {
         selectScene(scenes[min(max(i + direction, 0), scenes.count - 1)].startID)
     }
 
-    /// 在预设里往后（或往前）换一个值。
-    func cycle(_ path: WritableKeyPath<Segment, String>, _ options: [String], backward: Bool) {
-        guard let info = currentInfo else { return }
-        let all = [""] + options
-        let i = all.firstIndex(of: info.seg[keyPath: path]) ?? 0
-        let value = all[(i + (backward ? all.count - 1 : 1)) % all.count]
-        setField(info.id, path, value)
+    // MARK: - 景别、角度、运镜、进入方式
+
+    /// 这四栏只有镜头才有。
+    private var shotInfo: SegmentInfo? {
+        guard let info = currentInfo, info.seg.kind == .shot else { return nil }
+        return info
+    }
+
+    /// 点了行尾的箭头：亮起来，下一个点的词接在后面；再点一下熄掉。
+    func toggleArmed(_ aspect: Aspect) {
+        guard aspect.flows, let info = shotInfo, !info.seg[keyPath: aspect.path].isEmpty else { return }
+        armed = armed == aspect ? nil : aspect
+    }
+
+    func disarm() { armed = nil }
+
+    /// 点了一个词。平时是换掉最后一段（点它自己是去掉）；箭头亮着，或者 then 为真（按着 ⇧ 点），是往后接一段。
+    func pick(_ aspect: Aspect, _ option: String, then: Bool = false) {
+        guard let info = shotInfo else { return }
+        let adding = aspect.flows && (then || armed == aspect)
+        armed = nil
+        setChain(info, aspect, Chain.pick(info.seg[keyPath: aspect.path], option, then: adding))
+    }
+
+    /// 点了链上的某一段：去掉它。
+    func removeStage(_ aspect: Aspect, at index: Int) {
+        guard let info = shotInfo else { return }
+        armed = nil
+        setChain(info, aspect, Chain.remove(info.seg[keyPath: aspect.path], at: index))
+    }
+
+    /// 按键轮着换最后一段。箭头亮着的时候，这一下是往后接一段。
+    func cycle(_ aspect: Aspect, backward: Bool) {
+        guard let info = shotInfo else { return }
+        if armed == aspect {
+            extend(aspect)
+            return
+        }
+        armed = nil
+        setChain(info, aspect, Chain.cycle(info.seg[keyPath: aspect.path],
+                                           options: aspect.options + [Chain.beyond], backward: backward))
+    }
+
+    /// 按键往后接一段（⌥Q ⌥W ⌥E），接上以后用轮换键去挑。
+    func extend(_ aspect: Aspect) {
+        guard aspect.flows, let info = shotInfo else { return }
+        armed = nil
+        setChain(info, aspect, Chain.extend(info.seg[keyPath: aspect.path], options: aspect.options))
+    }
+
+    /// 按键退掉最后一段（⌥⇧Q ⌥⇧W ⌥⇧E）。
+    func retract(_ aspect: Aspect) {
+        guard aspect.flows, let info = shotInfo else { return }
+        armed = nil
+        setChain(info, aspect, Chain.retract(info.seg[keyPath: aspect.path]))
+    }
+
+    private func setChain(_ info: SegmentInfo, _ aspect: Aspect, _ value: String) {
+        // 同一段里换来换去算一步；每接上或退掉一段另算一步，撤销的时候一段一段退
+        edit(key: "aspect|\(info.id)|\(aspect.rawValue)|\(Chain.stages(value).count)") {
+            guard let i = $0.index(of: info.id) else { return }
+            $0.segments[i][keyPath: aspect.path] = value
+        }
     }
 
     func cycleKind(backward: Bool) {

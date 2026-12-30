@@ -55,6 +55,12 @@ A cut has a direction. `[` sits before a frame and opens a shot; `]` sits after 
 
 刀有朝向。`[` 落在一帧前面，开一个镜头；`]` 落在一帧后面，收一个镜头。
 
+## When it changes within a shot · 镜头里变了
+
+Size, angle and movement are picked from a fixed list — no typing. When one of them changes inside a shot (someone walks up to the camera and a full shot becomes a close-up; the camera holds, then pans), click the `→` at the end of the row and then what it becomes. It is stored and exported as `全景→近景`. `∿` is for what the list can't say — pick it and explain in the notes.
+
+景别、角度、运镜都从固定的词里点，不用打字。镜头里变了（人走到跟前，全景成了近景；先不动，后来摇了）：点这一行末尾的 `→`，再点它变成了什么，存下来和导出都是 `全景→近景`。`∿` 是「说不清」：归不进这些词的时候选它，细节写进备注。
+
 ## Keys · 按键
 
 | | |
@@ -68,6 +74,8 @@ A cut has a direction. `[` sits before a frame and opens a shot; `]` sits after 
 | ⌘ + ← → or swipe | step 1 second · 按住 ⌘ 走 1 秒 |
 | ↑ ↓ | previous / next cut · 上一个 / 下一个切点 |
 | - = | timeline: whole film / 3 min · 进度条：全片 / 3 分钟 |
+| Q W E R | size / angle / movement / transition in · 景别 / 角度 / 运镜 / 进入方式 |
+| ⌥Q ⌥W ⌥E | add a stage: it changes within the shot · 镜头里变了，往后接一段（加 ⇧ 退一段） |
 | 1 2 3 | Split / Annotate / Scenes · 拆分 / 标记 / 分场 |
 | ⌘E | export the shot list · 导出表格 |
 | ? | all shortcuts · 全部快捷键 |

@@ -45,9 +45,9 @@ enum DebugScript {
             case "seek":
                 app.player.seek(to: Double(arg) ?? 0)
             case "key":
-                // key 8 / key 124 shift / key 124 cmd
+                // key 8 / key 124 shift / key 124 cmd / key 12 alt
                 let handled = Input.dispatch(UInt16(words.first ?? "") ?? 0, shift: words.contains("shift"),
-                                             command: words.contains("cmd"), app)
+                                             command: words.contains("cmd"), option: words.contains("alt"), app)
                 if !handled { note("没有处理按键：\(arg)") }
             case "swipe":
                 // swipe 3（三帧） / swipe -2 cmd（往回两秒）
@@ -57,13 +57,16 @@ enum DebugScript {
                     try? await Task.sleep(for: .milliseconds(150))
                 }
             case "keydown", "keyup":
-                // 真的发一个按键事件，把键盘那一层也走一遍：keydown 8 / keydown 8 repeat / keyup 8
+                // 真的发一个按键事件，把键盘那一层也走一遍：keydown 8 / keydown 8 repeat / keyup 8 / keydown 12 alt shift
                 guard let window = Input.mainWindow, let code = UInt16(words.first ?? "") else {
                     note("发不了按键：\(arg)")
                     break
                 }
+                var modifiers: NSEvent.ModifierFlags = []
+                if words.contains("alt") { modifiers.insert(.option) }
+                if words.contains("shift") { modifiers.insert(.shift) }
                 if let event = NSEvent.keyEvent(
-                    with: command == "keydown" ? .keyDown : .keyUp, location: .zero, modifierFlags: [],
+                    with: command == "keydown" ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                     characters: "", charactersIgnoringModifiers: "", isARepeat: words.contains("repeat"), keyCode: code) {
                     NSApp.sendEvent(event)
@@ -217,6 +220,19 @@ enum DebugScript {
                 }
                 note("刀：" + list.map { "\($0.facing.glyph)\(Timecode.frames($0.t, fps: app.player.fps))\(lone($0) ? "!" : "")" }.joined(separator: " ")
                      + "　片段：" + app.layout.segments.filter { $0.end >= a && $0.start <= b }.map(\.label).joined(separator: "｜"))
+            case "chip":
+                // chip size 全景 / chip size 近景 shift（按着 ⇧ 点：往后接一段）
+                if let aspect = Aspect(rawValue: words.first ?? ""), words.count >= 2 {
+                    app.pick(aspect, words[1], then: words.contains("shift"))
+                }
+            case "then":
+                // then size：点行尾的箭头
+                if let aspect = Aspect(rawValue: arg) { app.toggleArmed(aspect) }
+            case "unstage":
+                // unstage size 0：点链上的第几段，去掉它
+                if let aspect = Aspect(rawValue: words.first ?? ""), words.count >= 2, let index = Int(words[1]) {
+                    app.removeStage(aspect, at: index)
+                }
             case "desc":
                 if let id = app.currentID { app.setField(id, \.desc, arg) }
             case "scenetitle":
@@ -315,6 +331,13 @@ enum DebugScript {
         if let sheet = app.sheet { parts.append("面板=\(sheet.rawValue)") }
         if let remote = app.sync.remote { parts.append("远程=\((remote as NSString).lastPathComponent)") }
         if let desc = app.currentInfo?.seg.desc, !desc.isEmpty { parts.append("描述=\(desc)") }
+        if let seg = app.currentInfo?.seg {
+            let filled = Aspect.allCases.filter { !seg[keyPath: $0.path].isEmpty }
+            if !filled.isEmpty {
+                parts.append("四栏=" + filled.map { "\($0.title):\(seg[keyPath: $0.path])" }.joined(separator: "｜"))
+            }
+        }
+        if let armed = app.armed { parts.append("箭头亮=\(armed.title)") }
         if let fingerprint = app.project?.video.fingerprint { parts.append("指纹=\(fingerprint.prefix(14))") }
         if app.project?.video.fullHash != nil { parts.append("全量校验=有") }
         if let banner = app.banner { parts.append("提示=\(banner.text)") }

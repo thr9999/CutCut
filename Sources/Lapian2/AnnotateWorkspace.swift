@@ -101,16 +101,15 @@ private struct Inspector: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 ChoiceRow(title: L("类型", "Type"), key: "T", options: SegmentKind.selectable(for: info.seg.state, single: info.single).map(\.label),
-                          value: info.seg.kind.label, custom: false) { label in
+                          value: info.seg.kind.label) { label in
                     if let kind = SegmentKind.selectable(for: info.seg.state, single: info.single).first(where: { $0.label == label }) {
                         app.setKind(info.id, kind)
                     }
                 }
                 if info.seg.kind == .shot {
-                    choice(L("景别", "Size"), "Q", Presets.size, \.size)
-                    choice(L("角度", "Angle"), "W", Presets.angle, \.angle)
-                    choice(L("运镜", "Movement"), "E", Presets.move, \.move)
-                    choice(L("进入方式", "Transition in"), "R", Presets.entry, \.entry)
+                    ForEach(Aspect.allCases, id: \.self) { aspect in
+                        ChainRow(app: app, aspect: aspect, value: info.seg[keyPath: aspect.path])
+                    }
                 }
                 block(L("描述", "Description"), "↩", \.desc, .desc,
                       hint: L("这个镜头里有什么、发生了什么", "What is in this shot, what happens"))
@@ -145,14 +144,6 @@ private struct Inspector: View {
             Text("\(info.lengthText)　\(Timecode.frames(info.start, fps: app.player.fps)) – \(Timecode.frames(info.end, fps: app.player.fps))")
                 .font(Theme.mono(10))
                 .foregroundStyle(Theme.faint)
-        }
-    }
-
-    private func choice(_ title: String, _ key: String, _ options: [String],
-                        _ path: WritableKeyPath<Segment, String>) -> some View {
-        ChoiceRow(title: title, key: key, options: options, value: info.seg[keyPath: path],
-                  shown: Terms.shown, explain: Terms.full) { value in
-            app.setField(info.id, path, value)
         }
     }
 
@@ -220,18 +211,13 @@ private struct Inspector: View {
     }
 }
 
-/// 一行可选的说法。点一下选中，再点一下取消；按标题旁边的键可以轮着换。
+/// 一行可选的说法（类型）。点一下选中；按标题旁边的键可以轮着换。
 struct ChoiceRow: View {
     let title: String
     let key: String
     let options: [String]
     let value: String
-    var custom = true
-    var shown: (String) -> String = { $0 }      // 存的词在界面上怎么写（英文版里常用的词换成英文）
-    var explain: (String) -> String? = { _ in nil }   // 鼠标停上去时的全称
     let set: (String) -> Void
-
-    @State private var other = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -241,41 +227,134 @@ struct ChoiceRow: View {
             }
             Flow(spacing: 5) {
                 ForEach(options, id: \.self) { option in
-                    chip(shown(option), tip: explain(option), on: value == option) {
-                        set(custom && value == option ? "" : option)
-                    }
-                }
-                if custom {
-                    if !value.isEmpty, !options.contains(value) {
-                        chip(value, tip: nil, on: true) { set("") }
-                    }
-                    TextField(L("其他", "Other"), text: $other)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 48)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .onSubmit {
-                            let text = other.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !text.isEmpty { set(text) }
-                            other = ""
-                            Focus.clear()
-                        }
+                    Chip(text: option, on: value == option) { set(option) }
                 }
             }
         }
     }
+}
 
-    private func chip(_ text: String, tip: String?, on: Bool, action: @escaping () -> Void) -> some View {
+/// 景别、角度、运镜、进入方式：点一个词选中，再点一下取消。不用打字——
+/// 归不进这些词的，点最后那个「说不清」的记号。
+/// 镜头里变了（人走到跟前，全景成了近景；先不动，后来摇了）：点行尾的 →，再点它变成了什么。
+/// 先后顺序写在标题旁边（全景 → 近景），点其中一段去掉它。
+struct ChainRow: View {
+    let app: AppState
+    let aspect: Aspect
+    let value: String
+
+    var body: some View {
+        let stages = Chain.stages(value)
+        let armed = app.armed == aspect
+        // 以前手写进去的词：照样显示，点一下去掉
+        let extra = stages.filter { !aspect.options.contains($0) && $0 != Chain.beyond }
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text(aspect.title).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                KeyCap(aspect.key).opacity(0.7)
+                if stages.count > 1 || armed {
+                    Trail(app: app, aspect: aspect, stages: stages, armed: armed)
+                        .padding(.leading, 6)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 16)
+            Flow(spacing: 5) {
+                ForEach(aspect.options + [Chain.beyond] + extra, id: \.self) { option in
+                    Chip(text: Terms.shown(option), tip: Terms.full(option), on: stages.contains(option),
+                         sign: option == Chain.beyond) {
+                        app.pick(aspect, option, then: NSEvent.modifierFlags.contains(.shift))
+                    }
+                }
+                if aspect.flows, !stages.isEmpty {
+                    ThenChip(armed: armed) { app.toggleArmed(aspect) }
+                        .help(L("镜头里变了：点它，再点变成了什么（按住 ⇧ 直接点词也一样）。键盘：⌥\(aspect.key)",
+                                "It changes within the shot: click this, then what it becomes (or ⇧-click a word). Keyboard: ⌥\(aspect.key)"))
+                }
+            }
+        }
+    }
+}
+
+/// 标题旁边那一串：全景 → 近景。点其中一段去掉它。箭头亮着的时候，末尾多一个等着填的空位。
+private struct Trail: View {
+    let app: AppState
+    let aspect: Aspect
+    let stages: [String]
+    let armed: Bool
+
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
+                if index > 0 { arrow }
+                Text(Terms.shown(stage))
+                    .font(.system(size: stage == Chain.beyond ? 17 : 12, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+                    .frame(height: 15)
+                    .contentShape(Rectangle())
+                    .onTapGesture { app.removeStage(aspect, at: index) }
+                    .help(L("点一下去掉这一段", "Click to remove this stage"))
+            }
+            if armed {
+                arrow
+                Capsule()
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .frame(width: 22, height: 13)
+                    .opacity(pulse ? 1 : 0.35)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { pulse = true }
+                    }
+                    .onDisappear { pulse = false }
+            }
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.right")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(Theme.accent.opacity(0.6))
+    }
+}
+
+/// 一个可以点的词。
+struct Chip: View {
+    let text: String
+    var tip: String?
+    let on: Bool
+    var sign = false      // 不是词，是个记号（说不清的那个波浪）：画大一点才认得出
+    let action: () -> Void
+
+    var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: on ? .semibold : .regular))
+            .font(.system(size: sign ? 18 : 12, weight: on || sign ? .semibold : .regular))
             .foregroundStyle(on ? Color.black.opacity(0.85) : Theme.dim)
+            .frame(height: 15)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(on ? Theme.accent : Color.white.opacity(0.05), in: Capsule())
             .contentShape(Capsule())
             .onTapGesture(perform: action)
             .help(tip ?? "")
+    }
+}
+
+/// 行尾的「→」：接着变成……。它是个动作，不是一个词，所以只有一圈边，不填色。
+private struct ThenChip: View {
+    let armed: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Image(systemName: "arrow.right")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(armed ? Theme.accent : Theme.dim)
+            .frame(width: 30, height: 23)
+            .background(armed ? Theme.accent.opacity(0.14) : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(armed ? Theme.accent : Color.white.opacity(0.16), lineWidth: 1))
+            .contentShape(Capsule())
+            .onTapGesture(perform: action)
     }
 }

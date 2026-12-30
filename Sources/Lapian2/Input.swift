@@ -5,6 +5,7 @@ import LapianCore
 /// 键盘管切、合并、切换；触控板双指左右滑是「搓片子」——平时一格 1 帧，按住 ⌘ 一格 1 秒，每格震一下。
 /// ← → 也一样：平时 1 帧，按住 ⌘ 是 1 秒。
 /// 有两个键是要按住的：C 抬刀（松开落刀，按着时 ← → 选朝向），V 看前后帧。
+/// 标记里 Q W E R 轮着换景别、角度、运镜、进入方式；镜头里变了，⌥Q ⌥W ⌥E 往后接一段。
 @MainActor
 enum Input {
     private enum Axis { case undecided, horizontal, vertical }
@@ -72,7 +73,12 @@ enum Input {
     private static func handleKey(_ event: NSEvent, _ app: AppState) -> Bool {
         guard let window = ready(event, app) else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags.contains(.control) || flags.contains(.option) { return false }
+        if flags.contains(.control) { return false }
+        if flags.contains(.option) {
+            // ⌥ 只管一件事：标记里 ⌥Q ⌥W ⌥E 往后接一段（镜头里的过渡），加 ⇧ 退掉一段。打字的时候不管
+            guard !flags.contains(.command), !(window.firstResponder is NSTextView) else { return false }
+            return dispatch(event.keyCode, shift: flags.contains(.shift), command: false, option: true, app)
+        }
         if let editor = window.firstResponder as? NSTextView {
             // 正在输入框里：字都交给输入框，只管两个键——
             // Esc：离开输入框；↩：写完了，离开输入框（要换行按 ⌥↩）。
@@ -134,7 +140,13 @@ enum Input {
     }
 
     /// 按键码而不是按字符判断，开着中文输入法也照样管用。
-    static func dispatch(_ code: UInt16, shift: Bool, command: Bool, _ app: AppState) -> Bool {
+    static func dispatch(_ code: UInt16, shift: Bool, command: Bool, option: Bool = false, _ app: AppState) -> Bool {
+        if option {
+            guard app.workspace == .annotate,
+                  let aspect = Aspect.allCases.first(where: { $0.code == code && $0.flows }) else { return false }
+            if shift { app.retract(aspect) } else { app.extend(aspect) }
+            return true
+        }
         if command {
             switch code {
             case 123: app.nudge(-1, bySecond: true)             // ⌘←  一秒
@@ -199,18 +211,12 @@ enum Input {
         case 0:                                                 // A
             guard ws == .scenes else { return false }
             app.toggleAct()
-        case 12:                                                // Q 景别
-            guard ws == .annotate else { return false }
-            app.cycle(\.size, Presets.size, backward: shift)
-        case 13:                                                // W 角度
-            guard ws == .annotate else { return false }
-            app.cycle(\.angle, Presets.angle, backward: shift)
-        case 14:                                                // E 运镜
-            guard ws == .annotate else { return false }
-            app.cycle(\.move, Presets.move, backward: shift)
-        case 15:                                                // R 进入方式
-            guard ws == .annotate else { return false }
-            app.cycle(\.entry, Presets.entry, backward: shift)
+        case 12, 13, 14, 15:                                    // Q W E R：景别、角度、运镜、进入方式
+            guard ws == .annotate, let aspect = Aspect.allCases.first(where: { $0.code == code }) else { return false }
+            app.cycle(aspect, backward: shift)
+        case 53:                                                // Esc：箭头亮着就熄掉
+            guard app.armed != nil else { return false }
+            app.disarm()
         case 17:                                                // T 类型
             guard ws == .annotate else { return false }
             app.cycleKind(backward: shift)

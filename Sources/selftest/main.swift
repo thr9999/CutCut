@@ -732,5 +732,49 @@ Lang.english = false
 check(Terms.shown("大远景") == "大远景" && Terms.full("大远景") == nil && SegmentKind.gap.label == "间隔"
       && Timecode.length(7.84) == "7.8 秒" && Export.columns.first == "幕", "换回中文，一切照旧")
 
+// 镜头里的过渡：一栏里按先后接起来的几个词
+section("镜头里的过渡")
+let sizes = ["大远景", "远景", "全景", "中景", "中近景", "近景", "特写", "大特写"]
+check(Chain.stages("全景→近景") == ["全景", "近景"] && Chain.stages("全景") == ["全景"] && Chain.stages("").isEmpty
+      && Chain.stages(" 全景 → 近景 →") == ["全景", "近景"], "拆成一段一段；只有一个词的还是它自己")
+check(Chain.join(["全景", "全景", "近景"]) == "全景→近景" && Chain.join(["近景", "远景", "近景"]) == "近景→远景→近景"
+      && Chain.join(["全景"]) == "全景" && Chain.join([]) == "", "挨着的两段一样就并掉；隔着的不并")
+check(Chain.pick("", "全景", then: false) == "全景" && Chain.pick("全景", "近景", then: false) == "近景"
+      && Chain.pick("全景", "全景", then: false) == "", "只有一个答案的时候和以前一样：点一下选，换一个，再点取消")
+check(Chain.pick("全景", "近景", then: true) == "全景→近景" && Chain.pick("全景→近景", "远景", then: true) == "全景→近景→远景"
+      && Chain.pick("近景→远景", "近景", then: true) == "近景→远景→近景" && Chain.pick("全景", "全景", then: true) == "全景"
+      && Chain.pick("", "全景", then: true) == "全景", "往后接一段；可以接三段；接一个一样的等于没接")
+check(Chain.pick("全景→近景", "特写", then: false) == "全景→特写" && Chain.pick("全景→近景", "近景", then: false) == "全景"
+      && Chain.pick("全景→近景", "全景", then: false) == "全景", "有过渡的时候，平时点的是最后一段：换掉它，或者去掉它")
+check(Chain.remove("近景→远景→近景", at: 1) == "近景" && Chain.remove("全景→近景", at: 0) == "近景"
+      && Chain.remove("全景→近景", at: 5) == "全景→近景" && Chain.remove("全景", at: 0) == "", "去掉中间一段；两头一样就并成一段")
+let withBeyond = sizes + [Chain.beyond]
+check(Chain.cycle("", options: withBeyond, backward: false) == "大远景" && Chain.cycle("大特写", options: withBeyond, backward: false) == Chain.beyond
+      && Chain.cycle(Chain.beyond, options: withBeyond, backward: false) == "" && Chain.cycle("", options: withBeyond, backward: true) == Chain.beyond
+      && Chain.cycle("我手写的", options: withBeyond, backward: false) == "大远景", "按键轮着换：词表走完是「说不清」，再往后是空")
+check(Chain.cycle("全景→中景", options: withBeyond, backward: false) == "全景→中近景"
+      && Chain.cycle("全景→中景", options: withBeyond, backward: true) == "全景→远景"
+      && Chain.cycle("全景→\(Chain.beyond)", options: withBeyond, backward: false) == "全景→大远景"
+      && Chain.cycle("全景→大远景", options: withBeyond, backward: true) == "全景→\(Chain.beyond)",
+      "后面接上去的那一段轮着换：跳过和前一段一样的词，也不会轮到空")
+check(Chain.extend("全景", options: sizes) == "全景→中景" && Chain.extend("大特写", options: sizes) == "大特写→大远景"
+      && Chain.extend("", options: sizes) == "" && Chain.extend(Chain.beyond, options: sizes) == "\(Chain.beyond)→大远景"
+      && Chain.retract("全景→近景→特写") == "全景→近景" && Chain.retract("全景") == "全景", "按键往后接一段、退一段；空的接不了，只剩一段退不了")
+var flow = Project.new(title: "过渡", video: VideoRef(name: "x.mp4"), deviceName: "甲")
+flow.cut(at: 10, facing: .left, duration: 100)
+flow.segments[0].size = "全景→近景"
+flow.segments[0].angle = Chain.beyond
+flow.segments[0].move = "固定→\(Chain.beyond)"
+let flowBack = try JSONDecoder().decode(Project.self, from: try JSONEncoder().encode(flow))
+check(flowBack.segments[0].size == "全景→近景" && flowBack.segments[0].angle == "无法描述", "存进工程再读回来，一字不差")
+let flowCSV = String(decoding: Export.csv(project: flow, duration: 100, fps: 24).dropFirst(3), as: UTF8.self)
+check(flowCSV.contains(",全景→近景,∿,固定→∿,") && Terms.chain("全景→近景", spaced: true) == "全景 → 近景" && Terms.chain("") == "",
+      "导出的表格里：过渡写成「全景→近景」，说不清的写成那个记号", flowCSV)
+Lang.english = true
+let flowEN = String(decoding: Export.csv(project: flow, duration: 100, fps: 24).dropFirst(3), as: UTF8.self)
+check(flowEN.contains(",FS→MCU,∿,Static→∿,") && Terms.shown(Chain.beyond) == "∿" && Terms.full(Chain.beyond) != nil,
+      "英文版：每一段各自换成英文，记号不变", flowEN)
+Lang.english = false
+
 print("\n通过 \(passed) 项，失败 \(failed) 项")
 exit(failed == 0 ? 0 : 1)

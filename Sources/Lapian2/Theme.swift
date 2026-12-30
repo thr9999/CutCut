@@ -19,13 +19,52 @@ enum Theme {
     }
 }
 
-/// 常用的说法，点一下或者按键切换；也可以自己写别的。
+/// 常用的说法，点一下或者按键切换。不用打字：归不进这些词的，选那个「说不清」的记号（Chain.beyond）。
 enum Presets {
     static let size = ["大远景", "远景", "全景", "中景", "中近景", "近景", "特写", "大特写"]
     static let angle = ["平视", "俯视", "仰视", "鸟瞰", "倾斜", "主观", "过肩"]
     static let move = ["固定", "推", "拉", "摇", "移", "跟", "升降", "手持", "变焦", "甩"]
     static let entry = ["切", "叠化", "淡入", "淡出", "划", "黑场", "匹配剪辑"]
     // 上面这些是存进工程里的词，不随界面语言变；界面上怎么写见 Terms.shown。
+}
+
+/// 标记里点选的四栏。
+enum Aspect: String, CaseIterable {
+    case size, angle, move, entry
+
+    var path: WritableKeyPath<Segment, String> {
+        switch self {
+        case .size: return \.size
+        case .angle: return \.angle
+        case .move: return \.move
+        case .entry: return \.entry
+        }
+    }
+
+    var options: [String] {
+        switch self {
+        case .size: return Presets.size
+        case .angle: return Presets.angle
+        case .move: return Presets.move
+        case .entry: return Presets.entry
+        }
+    }
+
+    /// 一个镜头里会不会变。景别、角度、运镜会（全景→近景）；进入方式说的是镜头怎么开始，只有一次。
+    var flows: Bool { self != .entry }
+
+    var title: String {
+        switch self {
+        case .size: return L("景别", "Size")
+        case .angle: return L("角度", "Angle")
+        case .move: return L("运镜", "Movement")
+        case .entry: return L("进入方式", "Transition in")
+        }
+    }
+
+    /// 轮着换的那个键，和它的键码。
+    var key: String { ["Q", "W", "E", "R"][Aspect.allCases.firstIndex(of: self) ?? 0] }
+    var code: UInt16 { [12, 13, 14, 15][Aspect.allCases.firstIndex(of: self) ?? 0] }
 }
 
 enum Focus {

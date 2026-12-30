@@ -36,14 +36,21 @@ public enum Terms {
         "匹配剪辑": ("Match cut", "Match cut"),
     ]
 
-    /// 界面上怎么写这个词。
+    /// 界面上怎么写这个词。「归不进这些词」的那个记号，两种语言都画成同一个符号。
     public static func shown(_ value: String) -> String {
-        Lang.english ? (english[value]?.short ?? value) : value
+        if value == Chain.beyond { return Chain.beyondSign }
+        return Lang.english ? (english[value]?.short ?? value) : value
     }
 
-    /// 这个词的全称（英文版里缩写旁边的说明）；中文版不用。
+    /// 这个词的全称（英文版里缩写旁边的说明）；中文版只有那个记号需要说明。
     public static func full(_ value: String) -> String? {
+        if value == Chain.beyond { return L("说不清：归不进这些词", "Can't be put into these words") }
         guard Lang.english, let term = english[value], term.full != term.short else { return nil }
         return term.full
+    }
+
+    /// 一整栏怎么写：镜头里有过渡的，写成「全景→近景」。
+    public static func chain(_ value: String, spaced: Bool = false) -> String {
+        Chain.stages(value).map(shown).joined(separator: spaced ? " \(Chain.arrow) " : Chain.arrow)
     }
 }

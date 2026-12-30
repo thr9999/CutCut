@@ -62,8 +62,8 @@ public enum Export {
                 Timecode.frames(info.start, fps: fps),
                 Timecode.frames(info.end, fps: fps),
                 String(format: "%.2f", info.duration),
-                Terms.shown(info.seg.size), Terms.shown(info.seg.angle),
-                Terms.shown(info.seg.move), Terms.shown(info.seg.entry),
+                Terms.chain(info.seg.size), Terms.chain(info.seg.angle),
+                Terms.chain(info.seg.move), Terms.chain(info.seg.entry),
                 info.seg.desc, info.seg.sound, info.seg.note, marks,
             ])
         }
