@@ -6,7 +6,7 @@ A small Mac app for breaking a film down shot by shot: cut it into shots, descri
 
 一个 Mac 上的拉片小软件：把片子切成镜头，给每个镜头写描述，把镜头归成场和幕，最后导出表格。
 
-### [⬇ Download CutCut 2.1 for Mac · 下载 CutCut 2.1](https://github.com/thr9999/CutCut/releases/download/v2.1/CutCut-2.1.zip)
+### [⬇ Download CutCut 2.2 for Mac · 下载 CutCut 2.2](https://github.com/thr9999/CutCut/releases/download/v2.2/CutCut-2.2.zip)
 
 [All versions · 所有版本](https://github.com/thr9999/CutCut/releases)
 
