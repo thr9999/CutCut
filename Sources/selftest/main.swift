@@ -776,5 +776,107 @@ check(flowEN.contains(",FS→MCU,∿,Static→∿,") && Terms.shown(Chain.beyond
       "英文版：每一段各自换成英文，记号不变", flowEN)
 Lang.english = false
 
+// MARK: 本地使用和工作文件
+
+section("本地使用：不碰 git，只看影片")
+do {
+    let base = tmp.appendingPathComponent("本地使用")
+    func folder(_ name: String, files: [String] = []) throws -> URL {
+        let url = base.appendingPathComponent(name)
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        for file in files { try Data("假装是影片".utf8).write(to: url.appendingPathComponent(file)) }
+        return url
+    }
+    let good = WorkDir.look(at: try folder("好的", files: ["七武士.mp4"]), gitInstalled: false)
+    check(WorkDir.problems(good, gitInstalled: false, remote: "", mode: .local).isEmpty,
+          "有一个影片就行：没有 git、没有远程仓库都不算问题")
+    check(WorkDir.problems(good, gitInstalled: false, remote: "").map(\.area).count == 2,
+          "同一个文件夹换成联网同步：git 和远程仓库两样都缺")
+    let empty = WorkDir.look(at: try folder("空的"), gitInstalled: false)
+    check(WorkDir.problems(empty, gitInstalled: false, remote: "", mode: .local) == [.noVideo], "没有影片：照样不行")
+    let many = WorkDir.look(at: try folder("两个", files: ["a.mp4", "b.mov"]), gitInstalled: false)
+    check(WorkDir.problems(many, gitInstalled: false, remote: "", mode: .local) == [.manyVideos(["a.mp4", "b.mov"])],
+          "两个影片：照样不行")
+    let wrong = WorkDir.look(at: try folder("格式", files: ["a.mkv"]), gitInstalled: false)
+    check(WorkDir.problems(wrong, gitInstalled: false, remote: "", mode: .local) == [.wrongFormat(["a.mkv"])],
+          "放不了的格式：照样不行")
+    var inside = good
+    inside.outerRepo = "/别人的仓库"
+    check(WorkDir.problems(inside, gitInstalled: true, remote: "", mode: .local).isEmpty
+          && WorkDir.problems(inside, gitInstalled: true, remote: "https://github.com/a/b").contains(.insideRepo("/别人的仓库")),
+          "在别的仓库里面：本地使用不管这个，联网同步才管")
+    check(UseMode(rawValue: "local") == .local && UseMode(rawValue: "online") == .online && UseMode(rawValue: "") == nil,
+          "使用方式记成 local / online；没记过就是还没选")
+}
+
+section("工作文件：导出、导入（覆盖）")
+do {
+    let film = VideoRef(name: "七武士.mp4", size: 1000, duration: 100, fingerprint: "sf1:aaa", frame: 1)
+    var mine = Project.new(title: "七武士", video: film, deviceName: "甲")
+    mine.hardCut(at: 10, duration: 100)
+    mine.segments[0].size = "全景"
+    mine.modifiedAt = Date(timeIntervalSince1970: 2000)
+    mine.normalize()
+
+    // 另一台电脑：同一个影片文件（文件名改过），自己切了别的
+    var theirsVideo = film
+    theirsVideo.name = "Seven Samurai.mp4"
+    var theirs = Project.new(title: "Seven Samurai", video: theirsVideo, deviceName: "乙")
+    theirs.hardCut(at: 30, duration: 100); theirs.hardCut(at: 60, duration: 100)
+    theirs.segments[1].angle = "俯视→仰视"
+    theirs.marks = [Mark(t: 40, text: "抬头")]
+    theirs.modifiedAt = Date(timeIntervalSince1970: 3000)
+    theirs.normalize()
+
+    let data = try WorkFile.data(for: theirs)
+    let read = try WorkFile.read(data)
+    let plain = try ProjectLibrary.encode(theirs)
+    check(read == theirs && data == plain, "工作文件就是工程的一份：导出再读回来一模一样")
+    check(WorkFile.isWorkFile(URL(fileURLWithPath: "/x/七武士.cutcut")) && WorkFile.isWorkFile(URL(fileURLWithPath: "/x/A.CUTCUT"))
+          && !WorkFile.isWorkFile(URL(fileURLWithPath: "/x/工程.json")) && !WorkFile.isWorkFile(URL(fileURLWithPath: "/x/七武士.mp4")),
+          "认工作文件看扩展名 cutcut")
+    func readError(_ data: Data) -> WorkFile.ReadError? {
+        switch Result(catching: { try WorkFile.read(data) }) {
+        case .success: return nil
+        case .failure(let error): return error as? WorkFile.ReadError
+        }
+    }
+    check(readError(Data("随便什么".utf8)) == .unreadable && readError(Data("{\"a\":1}".utf8)) == .unreadable,
+          "不是工作文件：说读不懂，不会导入")
+    var future = String(decoding: data, as: UTF8.self)
+    future = future.replacingOccurrences(of: "\"format\" : \(Project.currentFormat)", with: "\"format\" : 99")
+    check(readError(Data(future.utf8)) == .newer, "更新版本导出的：说要先更新")
+
+    check(WorkFile.judge(incoming: theirs, current: mine) == .ready(older: false), "同一个影片、内容不同：可以导入")
+    check(WorkFile.judge(incoming: mine, current: theirs) == .ready(older: true), "工作文件比现在的内容旧：可以导入，但要提醒")
+    let next = WorkFile.adopted(theirs, over: mine)
+    check(next.segments == theirs.segments && next.marks == theirs.marks && next.title == "Seven Samurai"
+          && next.modifiedBy == "乙" && next.modifiedAt == theirs.modifiedAt,
+          "导入是覆盖：切点、标记、片名、谁改的，全换成工作文件里的")
+    check(next.id == mine.id && next.video == mine.video && next.id != theirs.id,
+          "这个工作目录是哪一个、认的是哪个影片文件，不变")
+    check(WorkFile.judge(incoming: theirs, current: next) == .identical, "导入过了再导同一个：内容一样，不用导入")
+    check(WorkFile.adopted(mine, over: next).segments == mine.segments, "把备份导回来：回到导入前的样子")
+
+    var other = theirs
+    other.video.fingerprint = "sf1:bbb"
+    check(WorkFile.judge(incoming: other, current: mine) == .otherFilm, "照着另一个影片做的（指纹不一样）：不能导入")
+    var hashed = theirs, hashedMine = mine
+    hashed.video.fullHash = "111"
+    hashedMine.video.fullHash = "222"
+    check(WorkFile.judge(incoming: hashed, current: hashedMine) == .otherFilm
+          && WorkFile.judge(incoming: hashed, current: mine) == .ready(older: false),
+          "两边都做过完整校验而结果不一样：不能导入；只有一边做过的不拦")
+    var legacy = theirs
+    legacy.video = VideoRef(name: "旧的.mp4", duration: 100.4)
+    check(WorkFile.judge(incoming: legacy, current: mine) == .ready(older: false), "没认过影片的旧工程：时长对得上就可以导入")
+    legacy.video.duration = 130
+    check(WorkFile.judge(incoming: legacy, current: mine) == .otherFilm, "时长差得多：不能导入")
+
+    let stamp = WorkFile.backupName(title: "七武士/导演版", at: Date(timeIntervalSince1970: 0))
+    check(stamp.hasPrefix("七武士-导演版 ") && stamp.hasSuffix(".cutcut") && !stamp.contains("/") && !stamp.contains(":"),
+          "备份的名字：片名加时间，本身也是工作文件", stamp)
+}
+
 print("\n通过 \(passed) 项，失败 \(failed) 项")
 exit(failed == 0 ? 0 : 1)

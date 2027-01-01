@@ -251,6 +251,32 @@ enum DebugScript {
                 app.sheet = SheetKind(rawValue: arg)
             case "dismiss":
                 app.alert = nil
+            case "confirm":
+                // 点提示上的第二个按钮（「覆盖」这一类）
+                let action = app.alert?.secondaryAction
+                app.alert = nil
+                action?()
+            case "menus":
+                // 菜单栏前三个菜单里都有什么（确认菜单项在、写法对）
+                let menus = (NSApp.mainMenu?.items ?? []).prefix(3)
+                for menu in menus {
+                    // 菜单平时等到点开才重画：这里替它点开一下
+                    if let submenu = menu.submenu {
+                        submenu.delegate?.menuNeedsUpdate?(submenu)
+                        submenu.update()
+                    }
+                    let items = (menu.submenu?.items ?? []).filter { !$0.isSeparatorItem }.map { item in
+                        item.keyEquivalent.isEmpty ? item.title : "\(item.title)[\(item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")⌘\(item.keyEquivalent)]"
+                    }
+                    note("菜单「\(menu.title)」：" + items.joined(separator: "｜"))
+                }
+            case "mode":
+                // mode local / mode online：像在「怎么用 CutCut」面板上点了那一张
+                if let chosen = UseMode(rawValue: arg) { await app.chooseMode(chosen) }
+            case "exportwork":
+                app.exportWork(to: URL(fileURLWithPath: arg))
+            case "importwork":
+                await app.importWork(from: URL(fileURLWithPath: arg))
             case "sync":
                 await app.sync.syncNow()
             case "entries":
@@ -275,8 +301,10 @@ enum DebugScript {
                 if let info = app.setup {
                     app.setup?.address = arg
                     await app.refreshSetup()
-                    let problems = WorkDir.problems(app.setup?.look ?? info.look, gitInstalled: info.gitInstalled, remote: arg)
-                    note("检查：" + (problems.isEmpty ? "三样都齐了" : problems.map(\.text).joined(separator: " ｜ ")))
+                    let problems = WorkDir.problems(app.setup?.look ?? info.look, gitInstalled: info.gitInstalled, remote: arg,
+                                                    mode: info.mode)
+                    note("检查：" + (problems.isEmpty ? (info.mode == .local ? "影片没问题" : "三样都齐了")
+                                                      : problems.map(\.text).joined(separator: " ｜ ")))
                 } else {
                     note("检查：没有开着「建立项目」")
                 }
@@ -327,6 +355,8 @@ enum DebugScript {
             "当前=\(app.currentInfo.map { app.layout.fullName(of: $0) } ?? "无")",
             "选中=\(app.selection.count)",
             "同步=\(app.sync.label)",
+            "方式=\(app.mode.map { $0 == .local ? "本地" : "联网" } ?? "没选")",
+            "外部命令=\(Command.runCount)",
         ]
         if let sheet = app.sheet { parts.append("面板=\(sheet.rawValue)") }
         if let remote = app.sync.remote { parts.append("远程=\((remote as NSString).lastPathComponent)") }

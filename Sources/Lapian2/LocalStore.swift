@@ -65,6 +65,7 @@ struct LocalState: Codable {
     var stripWidth: Double?                     // 看前后帧时一帧画多宽
     var reverseScrub: Bool?
     var english: Bool?                          // 界面用英文
+    var useMode: String?                        // 这台电脑怎么用：online 联网同步，local 本地使用。第一次打开时选
     var videoPaths: [String: String] = [:]      // 工程 id → 这台电脑上的影片路径
     var positions: [String: Double] = [:]       // 工程 id → 上次的播放位置
     var legacyHints: [String: [String]] = [:]   // 工程 id → 旧记录里留下的影片路径线索
@@ -86,6 +87,7 @@ struct LocalState: Codable {
         stripWidth = try c.decodeIfPresent(Double.self, forKey: .stripWidth)
         reverseScrub = try c.decodeIfPresent(Bool.self, forKey: .reverseScrub)
         english = try c.decodeIfPresent(Bool.self, forKey: .english)
+        useMode = try c.decodeIfPresent(String.self, forKey: .useMode)
         videoPaths = try c.decodeIfPresent([String: String].self, forKey: .videoPaths) ?? [:]
         positions = try c.decodeIfPresent([String: Double].self, forKey: .positions) ?? [:]
         legacyHints = try c.decodeIfPresent([String: [String]].self, forKey: .legacyHints) ?? [:]

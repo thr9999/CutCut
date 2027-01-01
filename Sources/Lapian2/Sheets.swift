@@ -29,6 +29,90 @@ private struct SheetFrame<Content: View>: View {
     }
 }
 
+// MARK: - 使用方式
+
+/// 这台电脑怎么用 CutCut：本地使用，还是联网同步。第一次打开时选一次（没选之前关不掉），以后在菜单里能改。
+struct ModeSheet: View {
+    @Bindable var app: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text(L("怎么用 CutCut", "How to Use CutCut")).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                LanguageSwitch(app: app)
+                if app.mode != nil {
+                    Button(L("完成", "Done")) { app.sheet = nil }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+            HStack(alignment: .top, spacing: 12) {
+                card(.local, icon: Glyph.local, title: L("本地使用", "Local"),
+                     text: L("不联网，也不用装别的东西。工程存在工作目录里。\n换电脑、交给别人：导出一个工作文件带过去，在那边导入。",
+                             "Nothing goes online, nothing else to install. The project lives in the work folder.\nAnother Mac, another person: export a work file and import it there."))
+                card(.online, icon: Glyph.online, title: L("联网同步", "Online Sync"),
+                     text: L("几台电脑之间自动同步。\n一部片子一个 GitHub 仓库，这台电脑要有 git。",
+                             "Syncs between your Macs on its own.\nOne GitHub repository per film; this Mac needs git."))
+            }
+            .padding(.horizontal, 22)
+            Text(L("以后可以改：菜单「CutCut → 使用方式…」。", "You can change this later: menu CutCut → Local or Online…"))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.faint)
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 20)
+        }
+        .frame(width: 580)
+        .background(Theme.panel)
+        .preferredColorScheme(.dark)
+    }
+
+    private func card(_ mode: UseMode, icon: String, title: String, text: String) -> some View {
+        ModeCard(on: app.mode == mode, icon: icon, title: title, text: text)
+            .onTapGesture { Task { await app.chooseMode(mode) } }
+            .background(Zone(kind: .mark, tag: mode == .local ? "方式 本地" : "方式 联网"))
+    }
+}
+
+private struct ModeCard: View {
+    let on: Bool
+    let icon: String
+    let title: String
+    let text: String
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+                    .foregroundStyle(on ? Theme.accent : Theme.text)
+                    .frame(height: 26)
+                Spacer()
+                if on {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 15)).foregroundStyle(Theme.accent)
+                }
+            }
+            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.dim)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 168, alignment: .topLeading)
+        .background(Color.white.opacity(hovering ? 0.09 : 0.05), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Theme.accent : Theme.line, lineWidth: on ? 1.5 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .onHover { hovering = $0 }
+    }
+}
+
 // MARK: - 最近的工作目录
 
 struct LibrarySheet: View {
@@ -91,6 +175,7 @@ struct LibrarySheet: View {
 // MARK: - 建立项目
 
 /// 在一个文件夹里建立项目。三样都齐了才能建：影片、git、远程仓库。缺哪样，哪一行就是红的，写着缺什么。
+/// 本地使用时只看影片这一样。
 struct SetupSheet: View {
     let app: AppState
     @State private var copied = false
@@ -108,7 +193,8 @@ struct SetupSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let info = app.setup {
                     let working = info.working
-                    let problems = WorkDir.problems(info.look, gitInstalled: info.gitInstalled, remote: info.address)
+                    let local = info.mode == .local
+                    let problems = WorkDir.problems(info.look, gitInstalled: info.gitInstalled, remote: info.address, mode: info.mode)
                     Text(info.look.folder.path)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.dim)
@@ -117,8 +203,12 @@ struct SetupSheet: View {
                         .textSelection(.enabled)
                     VStack(alignment: .leading, spacing: 12) {
                         videoRow(info, problems)
-                        gitRow(info, problems)
-                        remoteRow(info, problems)
+                        if local {
+                            localRow()
+                        } else {
+                            gitRow(info, problems)
+                            remoteRow(info, problems)
+                        }
                     }
                     if let key = info.key { keyStep(key, page: info.keyPage) }
                     HStack(spacing: 10) {
@@ -127,7 +217,7 @@ struct SetupSheet: View {
                         Spacer()
                         if working {
                             ProgressView().controlSize(.small)
-                            Text(L("正在连接远程仓库…", "Connecting to the remote repository…"))
+                            Text(local ? L("正在核对影片…", "Checking the video…") : L("正在连接远程仓库…", "Connecting to the remote repository…"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.dim)
                         }
@@ -172,8 +262,8 @@ struct SetupSheet: View {
     }
 
     private func videoRow(_ info: SetupInfo, _ problems: [WorkDir.Problem]) -> some View {
-        // 没建成是因为影片打不开：原因写在这一行
-        let failed = info.videoProblem ? info.problem : nil
+        // 没建成是因为影片打不开：原因写在这一行（本地使用时只有这一行，什么原因都写在这里）
+        let failed = info.videoProblem || info.mode == .local ? info.problem : nil
         let bad = problems.first { $0.area == .video }
         var detail = failed ?? bad?.text ?? (info.look.videos.first?.lastPathComponent ?? "")
         if bad == nil, failed == nil, info.look.hasProject {
@@ -181,6 +271,28 @@ struct SetupSheet: View {
         }
         return row(ok: bad == nil && failed == nil, title: L("影片", "Video"), detail: detail) { EmptyView() }
             .background(Zone(kind: .mark, tag: "建立 影片"))
+    }
+
+    /// 本地使用：没有要检查的，只说明一句。
+    private func localRow() -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: Glyph.local)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.faint)
+                .frame(width: 18)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L("本地使用", "Local"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(L("不联网。工程存在这个文件夹里的「\(ProjectLibrary.fileName)」。",
+                       "Nothing goes online. The project is kept in “\(ProjectLibrary.fileName)” inside this folder."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private func gitRow(_ info: SetupInfo, _ problems: [WorkDir.Problem]) -> some View {
@@ -257,9 +369,33 @@ struct SyncSheet: View {
     @State private var copied = false
 
     var body: some View {
-        SheetFrame(app: app, title: L("同步", "Sync"), width: 560) {
+        SheetFrame(app: app, title: app.mode == .local ? L("本地使用", "Local") : L("同步", "Sync"), width: 560) {
             VStack(alignment: .leading, spacing: 14) {
-                if let remote = app.sync.remote {
+                if app.mode == .local {
+                    body(L("不联网，不同步。工程存在工作目录里的「\(ProjectLibrary.fileName)」，改了自动存。",
+                           "Nothing goes online and nothing syncs. The project is kept in “\(ProjectLibrary.fileName)” in the work folder and saves on its own."))
+                    body(L("换电脑、交给别人：在这边导出一个工作文件，带过去，在那边导入。导入是覆盖：那边的内容整个换成工作文件里的（会先留一份备份，也可以按 ⌘Z 撤回）。两边要用同一个影片文件。",
+                           "Another Mac, another person: export a work file here, carry it over, import it there. Importing overwrites — what is there is replaced entirely by the work file (a backup is kept first, and ⌘Z takes it back). Both sides need the very same video file."))
+                    HStack(spacing: 10) {
+                        Button(L("导出工作文件…", "Export Work File…")) {
+                            app.sheet = nil
+                            app.pickExportWork()
+                        }
+                        .disabled(app.project == nil)
+                        Button(L("导入工作文件…", "Import Work File…")) {
+                            app.sheet = nil
+                            app.pickImportWork()
+                        }
+                        .disabled(app.project == nil)
+                        Spacer()
+                        Button(L("使用方式…", "Local or Online…")) { app.sheet = .mode }
+                    }
+                    if app.project == nil {
+                        Text(L("先打开一个工作目录，才有东西可以导出、导入。", "Open a work folder first — then there is something to export or import."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.faint)
+                    }
+                } else if let remote = app.sync.remote {
                     Text(remote)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.text)
@@ -280,10 +416,15 @@ struct SyncSheet: View {
                                 copied = true
                             }
                         }
+                        Button(L("使用方式…", "Local or Online…")) { app.sheet = .mode }
                     }
                 } else {
                     body(L("打开一个工作目录以后，这里显示它和远程仓库的同步情况。",
                            "Open a work folder to see how it syncs with its remote repository."))
+                    HStack {
+                        Spacer()
+                        Button(L("使用方式…", "Local or Online…")) { app.sheet = .mode }
+                    }
                 }
             }
             .padding(.horizontal, 22)
@@ -330,7 +471,8 @@ struct ShortcutsSheet: View {
             ("1 2 3", "拆分 / 标记 / 分场"),
             ("Esc", "离开输入框，回到快捷键"),
             ("⌘Z ⇧⌘Z", "撤销 / 重做"),
-            ("⌘S", "立即同步"),
+            ("⌘S", "立即同步（本地使用时：存盘）"),
+            ("⇧⌘E　⇧⌘I", "导出 / 导入工作文件：换电脑、交给别人时用。导入是覆盖，可以按 ⌘Z 撤回"),
             ("右上角 中 | EN", "界面换成中文 / 英文（菜单「界面」里也有）。工程里存的东西不变"),
         ]),
         ("① 拆分", [
@@ -386,7 +528,8 @@ struct ShortcutsSheet: View {
             ("1 2 3", "Split / Annotate / Scenes"),
             ("Esc", "Leave the text field, back to shortcuts"),
             ("⌘Z ⇧⌘Z", "Undo / redo"),
-            ("⌘S", "Sync now"),
+            ("⌘S", "Sync now (local use: save)"),
+            ("⇧⌘E　⇧⌘I", "Export / import a work file — for another Mac or another person. Importing overwrites; ⌘Z takes it back"),
             ("中 | EN, top right", "Chinese / English interface (also in the View menu). What is stored in the project doesn't change"),
         ]),
         ("① Split", [

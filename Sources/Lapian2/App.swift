@@ -67,19 +67,27 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         let _ = app.english        // 换语言时菜单跟着换
+        let local = app.mode == .local
+        CommandGroup(replacing: .appSettings) {
+            Button(L("使用方式…", "Local or Online…")) { app.sheet = .mode }
+        }
         CommandGroup(replacing: .newItem) {
             Button(L("打开工作目录…", "Open Work Folder…")) { app.pickFolder() }.keyboardShortcut("o")
             Button(L("最近的工作目录…", "Recent Work Folders…")) { app.sheet = .library }.keyboardShortcut("l")
             Divider()
             Button(L("导出表格…", "Export Shot List…")) { app.pickExport() }.keyboardShortcut("e")
+            Button(L("导出工作文件…", "Export Work File…")) { app.pickExportWork() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+            Button(L("导入工作文件…", "Import Work File…")) { app.pickImportWork() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Button(L("在访达中显示工作目录", "Show Work Folder in Finder")) { app.revealProject() }
             Divider()
             Button(L("更换片源…", "Replace Video…")) { app.confirmReplaceSource() }
             Button(L("关闭这部片子", "Close This Film")) { app.closeProject() }
         }
         CommandGroup(replacing: .saveItem) {
-            Button(L("立即同步", "Sync Now")) { Task { await app.syncCommand() } }.keyboardShortcut("s")
-            Button(L("同步情况…", "Sync Status…")) { app.sheet = .sync }
+            Button(local ? L("存盘", "Save") : L("立即同步", "Sync Now")) { Task { await app.syncCommand() } }.keyboardShortcut("s")
+            Button(local ? L("本地使用…", "Local Use…") : L("同步情况…", "Sync Status…")) { app.sheet = .sync }
         }
         CommandGroup(replacing: .undoRedo) {
             Button(L("撤销", "Undo")) { app.undoCommand() }.keyboardShortcut("z")
@@ -174,6 +182,37 @@ extension AppState {
         }
     }
 
+    /// 工作文件在面板里的类型：扩展名是 cutcut。
+    private static var workFileType: UTType { UTType(filenameExtension: WorkFile.ext) ?? .json }
+
+    func pickExportWork() {
+        guard let project else {
+            show(L("先打开一个工作目录", "Open a work folder first"))
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = L("导出工作文件", "Export Work File")
+        panel.nameFieldStringValue = "\(ProjectLibrary.safeFolderName(project.title)).\(WorkFile.ext)"
+        panel.allowedContentTypes = [AppState.workFileType]
+        if panel.runModal() == .OK, let url = panel.url {
+            exportWork(to: url)
+        }
+    }
+
+    func pickImportWork() {
+        guard project != nil else {
+            show(L("先打开这部片子的工作目录", "Open this film's work folder first"))
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = L("导入工作文件：用它覆盖现在的内容", "Import a work file: it overwrites what is here")
+        panel.allowedContentTypes = [AppState.workFileType, .json]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            Task { await importWork(from: url) }
+        }
+    }
+
     func revealProject() {
         if let folder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
     }
@@ -198,7 +237,10 @@ extension AppState {
 
     func syncCommand() async {
         saveNow()
-        if sync.remote == nil {
+        if mode == .local {
+            // 本地使用：没有同步，⌘S 就是存盘（平时改了也会自己存）
+            if project != nil { show(L("已存盘", "Saved")) }
+        } else if sync.remote == nil {
             // 没有开着的工作目录
             sheet = .sync
         } else {

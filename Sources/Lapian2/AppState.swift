@@ -36,15 +36,17 @@ struct RaisedKnife: Equatable {
 }
 
 enum SheetKind: String, Identifiable {
-    case library, sync, shortcuts, setup
+    case library, sync, shortcuts, setup, mode
     var id: String { rawValue }
 }
 
 /// 「建立项目」面板上的东西：这个文件夹现在什么样，这台电脑有没有 git，填的远程仓库，上一次没建成的原因。
+/// 本地使用时只看影片，git 和远程仓库那两样都没有。
 struct SetupInfo: Equatable {
     var look: WorkDir.Look
     var gitInstalled: Bool
     var address = ""         // 填的远程仓库地址
+    var mode = UseMode.online
     var working = false      // 正在连接、建立
     var problem: String?     // 点了「建立」没建成：为什么
     var videoProblem = false // 没建成是因为影片（打不开）；否则问题出在远程仓库那一关
@@ -71,6 +73,10 @@ final class AppState {
     private(set) var frameCrop = ThumbnailStore.fullFrame
     @ObservationIgnored private var cropTask: Task<Void, Never>?
     @ObservationIgnored private(set) var sync: SyncModel!
+
+    /// 这台电脑怎么用：联网同步，还是本地使用（不碰 git、不联网）。第一次打开时选一次；还没选过是 nil。
+    private(set) var mode: UseMode?
+    @ObservationIgnored private var afterMode: URL?     // 选完使用方式以后接着要打开的东西
 
     // 片库
     var entries: [ProjectEntry] = []       // 打开过的工作目录，最近的在前
@@ -150,6 +156,8 @@ final class AppState {
         reverseScrub = store.state.reverseScrub ?? false
         english = store.state.english ?? true      // 没选过语言的，默认是英文；点过「中」的会记住
         Lang.english = english
+        // 以前就在用的（已经有工作目录）一直是联网同步，不用再问；全新的第一次打开时问
+        mode = UseMode(rawValue: store.state.useMode ?? "") ?? (store.state.workDirs.isEmpty ? nil : .online)
         sync = SyncModel(app: self)
         player.onTime = { [weak self] t in self?.timeChanged(t) }
     }
@@ -170,15 +178,40 @@ final class AppState {
     func start() async {
         reloadEntries()
         started = true
-        if let url = pendingOpen {
-            pendingOpen = nil
-            await openAny(url)
-        } else if let last = store.state.lastWorkDir, FileManager.default.fileExists(atPath: last) {
+        let pending = pendingOpen
+        pendingOpen = nil
+        guard mode != nil else {
+            // 第一次用：先选怎么用
+            afterMode = pending
+            sheet = .mode
+            return
+        }
+        // 要打开的是工作文件：先把上次的工作目录开起来，它多半就是给那部片子的
+        if pending == nil || pending.map(WorkFile.isWorkFile) == true,
+           let last = store.state.lastWorkDir, FileManager.default.fileExists(atPath: last) {
             // 接着开上次的工作目录。它要是不完整了，就停在欢迎页，什么都不弹
             await openFolder(URL(fileURLWithPath: last), quiet: true)
             if let raw = store.state.lastWorkspace, let saved = Workspace(rawValue: raw), project != nil {
                 workspace = saved
             }
+        }
+        if let pending { await openAny(pending) }
+    }
+
+    /// 选了使用方式：第一次打开时，或者后来在菜单里改。
+    func chooseMode(_ chosen: UseMode) async {
+        let old = mode
+        mode = chosen
+        store.update { $0.useMode = chosen.rawValue }
+        sheet = nil
+        if let url = afterMode {
+            afterMode = nil
+            await openAny(url)
+        } else if let old, old != chosen, let folder {
+            // 开着的这部片子按新的方式重新打开：改成联网而它还没有仓库的话，会亮出「建立项目」
+            leaveProject()
+            await sync.detach()
+            await openFolder(folder)
         }
     }
 
@@ -293,6 +326,15 @@ final class AppState {
             pendingOpen = url
             return
         }
+        guard mode != nil else {
+            afterMode = url
+            sheet = .mode
+            return
+        }
+        if WorkFile.isWorkFile(url) {
+            await importWork(from: url)
+            return
+        }
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
             await openFolder(url)
@@ -305,7 +347,10 @@ final class AppState {
     }
 
     private func inspect(_ folder: URL) async -> (WorkDir.Look, Bool) {
-        await Task.detached(priority: .userInitiated) {
+        // 本地使用：完全不碰 git，连装没装都不看
+        let local = mode == .local
+        return await Task.detached(priority: .userInitiated) {
+            if local { return (WorkDir.look(at: folder, gitInstalled: false), false) }
             let git = Git.isInstalled()
             return (WorkDir.look(at: folder, gitInstalled: git), git)
         }.value
@@ -314,14 +359,25 @@ final class AppState {
     /// 打开一个文件夹。已经建立好的工作目录直接打开；还没建立的，亮出「建立项目」，缺什么写在上面。
     /// quiet：启动时接着开上次的文件夹，它要是不完整了，什么都不弹。
     func openFolder(_ url: URL, quiet: Bool = false) async {
+        guard mode != nil else {
+            // 还没选怎么用：先选，选完接着开这个文件夹
+            if !quiet {
+                afterMode = url
+                sheet = .mode
+            }
+            return
+        }
         let folder = url.standardizedFileURL
         busy = L("正在看这个文件夹…", "Looking at the folder…")
         let (look, git) = await inspect(folder)
         busy = nil
-        if look.ready, git {
+        let local = mode == .local
+        if local, look.hasProject {
+            await openLocalDir(folder)
+        } else if !local, look.ready, git {
             await openWorkDir(look)
         } else if !quiet {
-            setup = SetupInfo(look: look, gitInstalled: git, address: look.remote ?? "")
+            setup = SetupInfo(look: look, gitInstalled: git, address: look.remote ?? "", mode: local ? .local : .online)
             sheet = .setup
         }
     }
@@ -427,13 +483,39 @@ final class AppState {
                 message: L("现在打开的是这台电脑上的内容。可以先做，连上以后会自动同步，两边的改动会合并。\n（\(unreachable)）",
                            "What is open now is what's on this Mac. You can carry on; once it is reachable again it syncs on its own and both sides are merged.\n(\(unreachable))"))
         } else if !player.hasVideo {
-            show(L("文件夹里没有《\(loaded.title)》的影片（\(loaded.video.name)）。把它放进这个文件夹再打开，或者直接拖进窗口",
-                   "The video of “\(loaded.title)” (\(loaded.video.name)) isn't in the folder. Put it there and open again, or drop it into the window"))
+            show(missingVideo(loaded))
         } else if let note {
             show(note)
         }
         // 上次没来得及上传的、刚才记下的，这会儿补上
         Task { await sync.syncNow() }
+    }
+
+    private func missingVideo(_ project: Project) -> String {
+        L("文件夹里没有《\(project.title)》的影片（\(project.video.name)）。把它放进这个文件夹再打开，或者直接拖进窗口",
+          "The video of “\(project.title)” (\(project.video.name)) isn't in the folder. Put it there and open again, or drop it into the window")
+    }
+
+    /// 本地使用：打开一个有工程的文件夹。不碰 git，不联网；影片照样要核对。
+    private func openLocalDir(_ folder: URL, arrival: String? = nil) async {
+        leaveProject()
+        await sync.detach()
+        let loaded: Project
+        do {
+            loaded = try library.load(folder: folder)
+        } catch {
+            alert = AlertInfo(title: L("打不开这个工作目录", "Can't open this work folder"),
+                              message: "\(folder.path)\n\n\(error.localizedDescription)")
+            return
+        }
+        remember(folder)
+        await loadEntry(ProjectEntry(folder: folder, project: loaded))
+        guard project != nil else { return }
+        if !player.hasVideo {
+            show(missingVideo(loaded))
+        } else if let arrival {
+            show(arrival)
+        }
     }
 
     /// 以前的片库（应用旁边的「拉片工程」）里有没有照着这个影片做的工程。有就带过来，原来的文件不动。
@@ -448,13 +530,15 @@ final class AppState {
     }
 
     /// 「建立项目」：过了影片、git、远程仓库三关，就在这个文件夹里建仓库、连远程、第一次同步，然后打开。
+    /// 本地使用时只有影片这一关：照着它建一个工程，存在这个文件夹里。
     func setUpWorkDir(address: String) async -> SetupOutcome {
         guard let folder = setup?.look.folder else { return .failed("") }
+        let local = mode == .local
         let (look, git) = await inspect(folder)
         setup?.look = look
         setup?.gitInstalled = git
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let problems = WorkDir.problems(look, gitInstalled: git, remote: address)
+        let problems = WorkDir.problems(look, gitInstalled: git, remote: address, mode: local ? .local : .online)
         guard problems.isEmpty, let file = look.videos.first else {
             return .failed(problems.map(\.text).joined(separator: "\n"))
         }
@@ -470,6 +554,31 @@ final class AppState {
         if !look.hasProject, let old = carriedOver(for: video, title: title) {
             fresh = old
             carried = true
+        }
+        if local {
+            var arrival = carried
+                ? L("项目建立好了：带上了原来片库里《\(fresh.title)》的内容", "Project set up: the work on “\(fresh.title)” from the old library came along")
+                : L("项目建立好了", "Project set up")
+            if look.hasProject {
+                // 面板开着的时候文件夹里有了工程：沿用它，但它得是照着这个影片做的
+                guard let found = try? library.load(folder: folder) else {
+                    return .failed(LibraryError.unreadable(folder.lastPathComponent).localizedDescription)
+                }
+                guard WorkDir.sameFilm(found, video) else {
+                    return .failed(SetupError.otherFilmLocal(title: found.title, video: found.video.name).localizedDescription)
+                }
+                arrival = L("项目建立好了：沿用了文件夹里原有的工程", "Project set up: the project already in the folder was kept")
+            } else {
+                do {
+                    try library.save(fresh, in: folder)
+                } catch {
+                    return .failed(error.localizedDescription)
+                }
+            }
+            sheet = nil
+            setup = nil
+            await openLocalDir(folder, arrival: arrival)
+            return .done
         }
         let url: String
         switch await sync.probe(address) {
@@ -1526,6 +1635,150 @@ final class AppState {
         } catch {
             alert = AlertInfo(title: L("导出失败", "Export failed"), message: error.localizedDescription)
         }
+    }
+
+    // MARK: - 工作文件
+
+    /// 导出工作文件：这部片子的工程单独拿出来的一份，给另一台电脑导入用。
+    func exportWork(to url: URL) {
+        guard let project else { return }
+        saveNow()
+        do {
+            try WorkFile.data(for: project).write(to: url, options: .atomic)
+            show(L("工作文件已导出：\(url.lastPathComponent)", "Work file exported: \(url.lastPathComponent)"))
+        } catch {
+            alert = AlertInfo(title: L("导出失败", "Export failed"), message: error.localizedDescription)
+        }
+    }
+
+    private func brief(_ project: Project) -> String {
+        let shots = project.segments.filter { $0.kind == .shot }.count
+        let scenes = project.segments.filter { $0.scene?.real == true }.count
+        let formatter = DateFormatter()
+        formatter.dateFormat = L("M月d日 HH:mm", "MMM d HH:mm")
+        formatter.locale = Locale(identifier: Lang.english ? "en_US" : "zh_CN")
+        var parts = [L("\(shots) 个镜头", shots == 1 ? "1 shot" : "\(shots) shots")]
+        if scenes > 0 { parts.append(L("\(scenes) 场", scenes == 1 ? "1 scene" : "\(scenes) scenes")) }
+        parts.append(formatter.string(from: project.modifiedAt))
+        if !project.modifiedBy.isEmpty { parts.append(project.modifiedBy) }
+        return parts.joined(separator: "　")
+    }
+
+    /// 导入工作文件：先核对它是不是照着这里的影片做的，再问一句，然后用它覆盖现在的内容。
+    func importWork(from url: URL) async {
+        let name = url.lastPathComponent
+        let incoming: Project
+        do {
+            incoming = try WorkFile.read(Data(contentsOf: url))
+        } catch {
+            alert = AlertInfo(title: L("打不开这个工作文件", "Can't open this work file"),
+                              message: "\(name)\n\n\(error.localizedDescription)")
+            return
+        }
+        // 它不是现在开着的这部片子的：在打开过的工作目录里找它是哪一部的，找到就先开那一部
+        if project.map({ !WorkFile.sameFilm(incoming.video, $0.video) }) ?? true,
+           let wanted = incoming.video.fingerprint,
+           let entry = entries.first(where: { $0.id != project?.id && $0.project.video.fingerprint == wanted }) {
+            await openFolder(entry.folder, quiet: true)
+        }
+        guard let current = project else {
+            alert = AlertInfo(
+                title: L("先打开这部片子的工作目录", "Open this film's work folder first"),
+                message: L("「\(name)」是《\(incoming.title)》的工作文件。先打开放着这部片子影片的文件夹，再把工作文件拖进窗口。",
+                           "“\(name)” is a work file for “\(incoming.title)”. Open the folder holding that film's video first, then drop the work file into the window."))
+            return
+        }
+        guard player.hasVideo else {
+            alert = AlertInfo(
+                title: L("这里还没有影片，没法核对", "There is no video here to check against"),
+                message: L("导入前要核对工作文件是不是照着同一个影片做的。先把《\(current.title)》的影片放进工作目录，或者拖进窗口。",
+                           "Before importing, the work file is checked against the video. Put the video of “\(current.title)” into the work folder first, or drop it into the window."))
+            return
+        }
+        switch WorkFile.judge(incoming: incoming, current: current) {
+        case .otherFilm:
+            let theirs = describe(name: incoming.video.name, size: incoming.video.size, duration: incoming.video.duration)
+            let mine = describe(name: current.video.name, size: current.video.size, duration: current.video.duration)
+            alert = AlertInfo(
+                title: L("这个工作文件不是照着这里的影片做的", "This work file was made with a different video"),
+                message: L("""
+                工作文件用的影片：\(theirs)
+                这里的影片：\(mine)
+
+                两台电脑要用同一个影片文件，切点和标记才对得上。没有导入。
+                """, """
+                The work file's video: \(theirs)
+                The video here: \(mine)
+
+                Both Macs need the very same video file for the cuts and notes to line up. Nothing was imported.
+                """))
+        case .identical:
+            show(L("工作文件和现在的内容一样，不用导入", "The work file is identical to what is here — nothing to import"))
+        case .ready(let older):
+            var message = L("""
+            工作文件：\(brief(incoming))
+            现在的：　\(brief(current))
+
+            导入是覆盖：现在的内容会整个换成工作文件里的。
+            """, """
+            Work file: \(brief(incoming))
+            Here now:  \(brief(current))
+
+            Importing overwrites: what is here now is replaced entirely by the work file.
+            """)
+            if older {
+                message += L("\n\n注意：工作文件比现在的内容旧。", "\n\nNote: the work file is older than what is here now.")
+            }
+            if mode != .local, sync.remote != nil {
+                message += L("\n同步以后，别的电脑上也会变成这样。", "\nAfter syncing, the other Macs get this too.")
+            }
+            message += L("\n覆盖前会自动留一份备份，导入后也可以按 ⌘Z 撤回。",
+                         "\nA backup is kept automatically, and ⌘Z right after importing takes it back.")
+            alert = AlertInfo(
+                title: L("用这个工作文件覆盖《\(current.title)》现在的内容？", "Overwrite “\(current.title)” with this work file?"),
+                message: message,
+                primary: L("取消", "Cancel"),
+                secondary: L("覆盖", "Overwrite"),
+                secondaryAction: { [weak self] in self?.applyWork(incoming) })
+        }
+    }
+
+    /// 点了「覆盖」：留一份备份，然后把内容换成工作文件里的。这一下可以撤销。
+    func applyWork(_ incoming: Project) {
+        guard let current = project, let folder else { return }
+        saveNow()
+        // 备份放在工作目录的「备份」文件夹里（它自己也是工作文件，能再导回来）；那里写不了就放在这台电脑的备份里
+        let backupName = WorkFile.backupName(title: current.title)
+        var saved: URL?
+        var inFolder = true
+        for place in [folder.appendingPathComponent(WorkFile.backupFolder), AppPaths.backups] {
+            do {
+                try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+                let file = place.appendingPathComponent(backupName)
+                try WorkFile.data(for: current).write(to: file, options: .atomic)
+                saved = file
+                break
+            } catch {
+                inFolder = false
+            }
+        }
+        guard let saved else {
+            alert = AlertInfo(title: L("没能备份现在的内容，所以没有导入", "What is here couldn't be backed up, so nothing was imported"),
+                              message: folder.path)
+            return
+        }
+        undoStack.append((current.segments, current.marks))
+        if undoStack.count > 300 { undoStack.removeFirst() }
+        redoStack = []
+        lastEditKey = nil
+        apply(WorkFile.adopted(incoming, over: current))
+        saveNow()
+        reloadEntries()
+        show(inFolder
+            ? L("已经换成工作文件里的内容。⌘Z 可以撤回；原来的内容在工作目录的「\(WorkFile.backupFolder)」里",
+                "Now showing the work file's content. ⌘Z takes it back; what was here is in “\(WorkFile.backupFolder)” inside the work folder")
+            : L("已经换成工作文件里的内容。⌘Z 可以撤回；原来的内容备份在：\(saved.path)",
+                "Now showing the work file's content. ⌘Z takes it back; what was here is backed up at: \(saved.path)"))
     }
 
     /// 退出前马上能做完的事：停下、记住看到哪、存盘。

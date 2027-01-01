@@ -175,6 +175,8 @@ enum Glyph {
     static let library = "clock.arrow.circlepath"   // 最近的工作目录
     static let folder = "folder"                    // 打开工作目录
     static let more = "plus"                        // 多选一个
+    static let local = "internaldrive"              // 本地使用：只在这台电脑上
+    static let online = "arrow.triangle.2.circlepath.icloud"   // 联网同步
 }
 
 /// 片子里某个时间的小图。

@@ -47,10 +47,23 @@ public enum Command {
         var data = Data()
     }
 
+    private final class Tally: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func add() { lock.lock(); value += 1; lock.unlock() }
+        func get() -> Int { lock.lock(); defer { lock.unlock() }; return value }
+    }
+
+    private static let tally = Tally()
+
+    /// 到现在一共跑过几条外部命令（git 这些）。自检用它确认「本地使用」时一条都没跑。
+    public static var runCount: Int { tally.get() }
+
     /// 跑一条命令并等它结束。超时就结束它。
     public static func run(_ executable: String, _ args: [String], cwd: URL? = nil,
                            env: [String: String] = [:], input: Data? = nil,
                            timeout: TimeInterval = 60) -> CommandOutput {
+        tally.add()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args

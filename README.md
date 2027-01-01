@@ -22,7 +22,25 @@ Get the latest `CutCut-x.x.zip` from **[Releases](https://github.com/thr9999/Cut
 - 需要 macOS 14 或更新，Apple 芯片和 Intel 都能用。
 - 软件没有经过苹果公证，第一次打开会被拦住。打开「系统设置 → 隐私与安全性」，往下找到 CutCut，点「仍要打开」。
 
+## Local or online · 本地使用，还是联网同步
+
+The first time CutCut opens it asks how you want to use it. You can change it later: menu **CutCut → Local or Online…**.
+
+- **Local** — nothing goes online, nothing else to install, git is never touched. A work folder only needs the film's video; the project is kept in `工程.json` inside it. To move to another Mac or hand your work to someone: **File → Export Work File…** (`⇧⌘E`) gives one `.cutcut` file; on the other side open the folder holding the same video and drop the `.cutcut` file into the window (or `⇧⌘I`). Importing **overwrites** what is there — a backup goes into the folder's `备份` first, and `⌘Z` takes it back. The work file is checked against the video: both sides need the very same video file.
+- **Online sync** — one Git repository per film, synced on its own. See below.
+
+Work files can be exported and imported in either mode.
+
+第一次打开 CutCut 时会问你怎么用，以后可以改：菜单「CutCut → 使用方式…」。
+
+- **本地使用**：不联网，不用装别的东西，完全不碰 git。工作目录里只要有这部片子的影片；工程存在里面的 `工程.json`。换电脑、交给别人：「文件 → 导出工作文件…」（`⇧⌘E`）得到一个 `.cutcut` 文件；在那边打开放着同一个影片的文件夹，把 `.cutcut` 文件拖进窗口（或者 `⇧⌘I`）。导入是**覆盖**：那边的内容整个换掉，换之前会在文件夹的「备份」里留一份，也可以按 `⌘Z` 撤回。导入前会核对影片：两边要用同一个影片文件。
+- **联网同步**：一部片子一个 Git 仓库，自动同步。见下面。
+
+两种方式下都可以导出、导入工作文件。
+
 ## One film, one folder, one repository · 一部片子，一个文件夹，一个仓库
+
+*(Online sync · 联网同步)*
 
 A film lives in its own **work folder**, and that folder syncs to its own Git repository (GitHub or any other).
 
@@ -78,6 +96,7 @@ Size, angle and movement are picked from a fixed list — no typing. When one of
 | ⌥Q ⌥W ⌥E | add a stage: it changes within the shot · 镜头里变了，往后接一段（加 ⇧ 退一段） |
 | 1 2 3 | Split / Annotate / Scenes · 拆分 / 标记 / 分场 |
 | ⌘E | export the shot list · 导出表格 |
+| ⇧⌘E ⇧⌘I | export / import a work file · 导出 / 导入工作文件 |
 | ? | all shortcuts · 全部快捷键 |
 
 ## Build · 自己编译

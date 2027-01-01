@@ -82,9 +82,12 @@ struct RootView: View {
                 case .setup: SetupSheet(app: app)
                 case .sync: SyncSheet(app: app)
                 case .shortcuts: ShortcutsSheet(app: app)
+                case .mode: ModeSheet(app: app)
                 }
             }
             .id(app.english)
+            // 第一次用、还没选使用方式的时候，这个面板关不掉：得先选
+            .interactiveDismissDisabled(kind == .mode && app.mode == nil)
         }
         .alert(app.alert?.title ?? "",
                isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } }),
@@ -152,44 +155,31 @@ private struct TopBar: View {
                 .onTapGesture { app.sheet = .library }
                 .help(L("最近的工作目录（⌘L）", "Recent work folders (⌘L)"))
                 Spacer()
-                LanguageSwitch(app: app)
-                HStack(spacing: 6) {
-                    Circle().fill(syncColor).frame(width: 6, height: 6)
-                    Text(app.sync.label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                LanguageSwitch(app: app).padding(.trailing, 8)
+                if app.mode == .local {
+                    // 本地使用：没有同步这回事，这里只写着「本地」
+                    HStack(spacing: 5) {
+                        Image(systemName: Glyph.local).font(.system(size: 10)).foregroundStyle(Theme.faint)
+                        Text(L("本地", "Local")).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { app.sheet = .sync }
+                    .help(L("本地使用：不联网。点这里导出、导入工作文件", "Local use: nothing goes online. Click to export or import a work file"))
+                    .background(Zone(kind: .mark, tag: "使用方式"))
+                } else {
+                    HStack(spacing: 6) {
+                        Circle().fill(syncColor).frame(width: 6, height: 6)
+                        Text(app.sync.label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { app.sheet = .sync }
+                    .help(app.sync.detail)
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { app.sheet = .sync }
-                .help(app.sync.detail)
             }
             .padding(.leading, 82)
             .padding(.trailing, 16)
         }
         .frame(height: 40)
-    }
-
-    /// 中文 / 英文，点一下就换。
-    private struct LanguageSwitch: View {
-        @Bindable var app: AppState
-
-        var body: some View {
-            HStack(spacing: 1) {
-                ForEach([false, true], id: \.self) { english in
-                    let on = app.english == english
-                    Text(english ? "EN" : "中")
-                        .font(.system(size: 10, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.text : Theme.faint)
-                        .frame(width: 26, height: 16)
-                        .background(on ? Color.white.opacity(0.14) : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
-                        .onTapGesture { app.english = english }
-                        .background(Zone(kind: .mark, tag: english ? "语言 EN" : "语言 中"))
-                }
-            }
-            .padding(1)
-            .background(Color.white.opacity(0.055), in: Capsule())
-            .padding(.trailing, 8)
-            .help("中文 / English")
-        }
     }
 
     private var syncColor: Color {
@@ -200,6 +190,30 @@ private struct TopBar: View {
         case .failed: return Theme.warn
         case .notSet: return Theme.faint
         }
+    }
+}
+
+/// 中文 / 英文，点一下就换。
+struct LanguageSwitch: View {
+    @Bindable var app: AppState
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach([false, true], id: \.self) { english in
+                let on = app.english == english
+                Text(english ? "EN" : "中")
+                    .font(.system(size: 10, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on ? Theme.text : Theme.faint)
+                    .frame(width: 26, height: 16)
+                    .background(on ? Color.white.opacity(0.14) : Color.clear, in: Capsule())
+                    .contentShape(Capsule())
+                    .onTapGesture { app.english = english }
+                    .background(Zone(kind: .mark, tag: english ? "语言 EN" : "语言 中"))
+            }
+        }
+        .padding(1)
+        .background(Color.white.opacity(0.055), in: Capsule())
+        .help("中文 / English")
     }
 }
 

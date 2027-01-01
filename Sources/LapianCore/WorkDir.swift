@@ -1,7 +1,8 @@
 import Foundation
 
-/// 工作目录：一部片子一个文件夹，这个文件夹也是这部片子自己的 git 仓库。
-/// 里面放着影片（不上传）和「工程.json」（上传到这部片子自己的远程仓库）。
+/// 工作目录：一部片子一个文件夹，里面放着影片和「工程.json」。
+/// 联网同步时，这个文件夹也是这部片子自己的 git 仓库：影片不上传，「工程.json」上传到它自己的远程仓库。
+/// 本地使用时，它就只是一个文件夹：不碰 git，不联网。
 public enum WorkDir {
     /// 能直接放的影片格式。
     public static let playable: Set<String> = ["mp4", "mov", "m4v"]
@@ -73,6 +74,7 @@ public enum WorkDir {
     }
 
     /// 建立工作目录之前要过的三关：影片、git、远程仓库。哪一关有问题，一句话说清楚。
+    /// 本地使用时只有影片这一关。
     public enum Problem: Equatable, Sendable {
         case noFolder
         case notWritable
@@ -125,19 +127,20 @@ public enum WorkDir {
         }
     }
 
-    public static func problems(_ look: Look, gitInstalled: Bool, remote: String) -> [Problem] {
+    public static func problems(_ look: Look, gitInstalled: Bool, remote: String, mode: UseMode = .online) -> [Problem] {
         var list: [Problem] = []
         if !look.exists {
             list.append(.noFolder)
         } else if !look.writable {
             list.append(.notWritable)
-        } else if let outer = look.outerRepo {
+        } else if mode == .online, let outer = look.outerRepo {
             list.append(.insideRepo(outer))
         } else if look.videos.count > 1 {
             list.append(.manyVideos(look.videos.map(\.lastPathComponent)))
         } else if look.videos.isEmpty {
             list.append(look.others.isEmpty ? .noVideo : .wrongFormat(look.others.map(\.lastPathComponent)))
         }
+        if mode == .local { return list }
         if !gitInstalled { list.append(.noGit) }
         let address = remote.trimmingCharacters(in: .whitespacesAndNewlines)
         if address.isEmpty {
